@@ -2,6 +2,10 @@ name: Build ERPNext custom image
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (default v16-<sha>-arm64)
+        required: false
   push:
     branches: [main]
     paths:
@@ -13,7 +17,7 @@ permissions:
   packages: write
 
 env:
-  FRAPPE_BRANCH: version-16
+  FRAPPE_BRANCH: v16.62.2
 
 jobs:
   build:
@@ -35,13 +39,27 @@ jobs:
           path: frappe_docker
 
       - name: Image name and tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "IMAGE=ghcr.io/${owner}/erpnext-custom" >> "$GITHUB_ENV"
-          echo "TAG=v16-$(date +%Y%m%d)-${GITHUB_SHA::7}-arm64" >> "$GITHUB_ENV"
+          echo "TAG=${INPUT_TAG:-v16-$(date +%Y%m%d)-${GITHUB_SHA::7}-arm64}" >> "$GITHUB_ENV"
 
       - name: Validate apps.json
         run: jq . apps.json
+
+      # The private app is cloned with a read-only token kept in the AINZM_APP_TOKEN secret.
+      # apps.json holds only the __AINZM_TOKEN__ placeholder; the resolved copy lives outside
+      # the workspace and reaches the build as a BuildKit secret, so it never lands in a layer.
+      - name: Resolve private app token
+        env:
+          AINZM_APP_TOKEN: ${{ secrets.AINZM_APP_TOKEN }}
+        run: |
+          test -n "$AINZM_APP_TOKEN" || { echo "AINZM_APP_TOKEN secret is missing"; exit 1; }
+          echo "::add-mask::$AINZM_APP_TOKEN"
+          sed "s/__AINZM_TOKEN__/${AINZM_APP_TOKEN}/" apps.json > "$RUNNER_TEMP/apps.json"
+          jq -e 'length == 6' "$RUNNER_TEMP/apps.json" > /dev/null
 
       - uses: docker/setup-buildx-action@v3
 
@@ -61,7 +79,7 @@ jobs:
             FRAPPE_BRANCH=${{ env.FRAPPE_BRANCH }}
             CACHE_BUST=${{ github.run_id }}
           secret-files: |
-            apps_json=apps.json
+            apps_json=${{ runner.temp }}/apps.json
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ env.TAG }}
@@ -70,7 +88,7 @@ jobs:
       - name: Smoke test (apps present)
         run: |
           docker run --rm --entrypoint ls "${IMAGE}:${TAG}" /home/frappe/frappe-bench/apps | tee apps.txt
-          for a in frappe erpnext hrms telephony helpdesk erpnext_egypt_compliance; do
+          for a in frappe erpnext hrms telephony helpdesk erpnext_egypt_compliance ainzm_hr_payroll; do
             grep -qx "$a" apps.txt || { echo "missing app: $a"; exit 1; }
           done
           echo "### Image: \`${IMAGE}:${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
