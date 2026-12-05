@@ -7,7 +7,7 @@ Custom ERPNext v16 image for erpnext.ainzm.com (Dokploy on hcp.michaelnabil.com)
 | erpnext | version-16 |
 | hrms (Frappe HR + Payroll) | version-16 |
 | telephony (required by helpdesk) | develop |
-| helpdesk | v1.32.0 (pinned: version-16 head needs frappe >= v16.63) |
+| helpdesk | v16.2.2 (pinned: version-16 head needs frappe >= v16.63) |
 | erpnext_egypt_compliance (Axentor ETA) | version-16 |
 
 ## Build
